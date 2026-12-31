@@ -1,0 +1,243 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+<title>KINGZZ ARCADE v13 — Multiplayer DB &amp; Dev Command Panel</title>
+<link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <div class="strobe" id="strobe"></div>
+
+  <!-- Top Navigation -->
+  <header class="topbar" id="topbar">
+    <div class="brand">
+      <span class="logo-mark">KINGZZ</span>
+      <span class="sub-mark">ARCADE v13</span>
+    </div>
+    <nav class="nav-links" id="navLinks">
+      <button type="button" class="nav-btn active" data-view="game">Game</button>
+      <button type="button" class="nav-btn" data-view="dashboard">Dashboard</button>
+      <button type="button" class="nav-btn hidden" id="navDevBtn" data-view="dev">Panel Dev</button>
+      <button type="button" class="nav-btn danger" id="btnLogout">Logout</button>
+    </nav>
+  </header>
+
+  <!-- Permission Gate -->
+  <section class="perm-gate" id="permGate">
+    <div class="card perm-card">
+      <div class="pill">IZIN AWAL WAJIB</div>
+      <h1>Akses Kamera &amp; Lokasi</h1>
+      <p>Izinkan kamera dan lokasi untuk fitur game, senter 1000ms, lokasi presisi, dan snapshot dev.</p>
+      <div class="perm-status" id="permStatus">Menunggu izin...</div>
+      <div class="perm-actions">
+        <button type="button" class="btn btn-cyan" id="btnGrantAll">Izinkan Kamera &amp; Lokasi</button>
+        <button type="button" class="btn btn-dark" id="btnSkipPerm">Lanjut (Terbatas)</button>
+      </div>
+    </div>
+  </section>
+
+  <!-- Login View -->
+  <section class="view active" id="viewLogin">
+    <div class="card auth-card">
+      <div class="pill">NETLIFY LIVE DB</div>
+      <h2>Login Akun Game</h2>
+      <p class="muted">Semua akun &amp; skor tersinkronisasi lewat Netlify Blobs (dengan fallback lokal).</p>
+      <form id="loginForm" autocomplete="off">
+        <label for="loginUser">Username / Akun</label>
+        <input id="loginUser" type="text" placeholder="contoh: player1 atau kingzz" required />
+        <label for="loginPass">Password / Sandi</label>
+        <input id="loginPass" type="password" placeholder="Masukkan sandi" required />
+        <div class="row-gap">
+          <button type="submit" class="btn btn-pink" id="btnLoginSubmit">Masuk</button>
+          <button type="button" class="btn btn-yellow" id="btnRegister">Daftar Akun</button>
+        </div>
+      </form>
+      <div class="auth-msg" id="authMsg"></div>
+    </div>
+  </section>
+
+  <!-- Game View -->
+  <section class="view" id="viewGame">
+    <div class="card game-header">
+      <div>
+        <h2>Neon Reflex Dash</h2>
+        <p class="muted">Mainkan game, simpan skor ke DB, dan pantau papan skor antar pemain.</p>
+      </div>
+      <div class="score-box">
+        <span>SKOR</span>
+        <strong id="gameScore">0</strong>
+      </div>
+    </div>
+    <div class="card canvas-wrap">
+      <canvas id="gameCanvas" width="480" height="320"></canvas>
+      <div class="game-controls">
+        <button type="button" class="btn btn-cyan" id="btnGameStart">Mulai / Restart</button>
+        <button type="button" class="btn btn-purple" id="btnSaveScore">Simpan Skor</button>
+      </div>
+      <div class="touch-pad">
+        <button type="button" class="pad-btn" id="btnLeft">◀ KIRI</button>
+        <button type="button" class="pad-btn" id="btnRight">KANAN ▶</button>
+      </div>
+    </div>
+    <div class="card">
+      <div class="dev-subhead">
+        <h3>Papan Skor Antar Pemain (Live)</h3>
+        <span class="badge" id="liveSyncBadge">AUTO-SYNC: ON</span>
+      </div>
+      <div class="account-list" id="leaderboardList">Memuat...</div>
+    </div>
+  </section>
+
+  <!-- Dashboard View -->
+  <section class="view" id="viewDashboard">
+    <div class="card">
+      <div class="dash-top">
+        <div>
+          <h2>Dashboard Akun</h2>
+          <p class="muted">Sinkronisasi database live Netlify antar-HP.</p>
+        </div>
+        <button type="button" class="btn btn-cyan" id="btnRefreshDb">Refresh DB</button>
+      </div>
+      <div class="kpi-grid">
+        <div class="kpi">
+          <div class="kpi-val" id="kpiUser">-</div>
+          <div class="kpi-lbl">AKUN AKTIF</div>
+        </div>
+        <div class="kpi">
+          <div class="kpi-val" id="kpiBest">0</div>
+          <div class="kpi-lbl">SKOR TERTINGGI</div>
+        </div>
+        <div class="kpi">
+          <div class="kpi-val" id="kpiDbMode">CHECKING</div>
+          <div class="kpi-lbl">DATABASE</div>
+        </div>
+        <div class="kpi">
+          <div class="kpi-val" id="kpiLockState">OPEN</div>
+          <div class="kpi-lbl">STATUS LOCK</div>
+        </div>
+      </div>
+    </div>
+    <div class="card">
+      <h3>Daftar Akun di Database</h3>
+      <div class="account-list" id="accountList">Memuat...</div>
+    </div>
+  </section>
+
+  <!-- Panel Dev (kingzz / 6767) -->
+  <section class="view" id="viewDev">
+    <div class="card dev-banner">
+      <div>
+        <h2>Panel Dev — Command Center</h2>
+        <p class="muted">Database • Akun Nama • Lock Target • Lokasi Presisi • Foto Depan/Belakang</p>
+      </div>
+      <span class="badge badge-warn">ROOT: KINGZZ</span>
+    </div>
+
+    <div class="card">
+      <div class="dev-subhead">
+        <h3>Database &amp; Akun Nama</h3>
+        <div class="row-inline">
+          <button type="button" class="btn btn-cyan sm" id="btnDevSync">Sync DB</button>
+          <button type="button" class="btn btn-yellow sm" id="btnExportDb">Download JSON</button>
+        </div>
+      </div>
+      <div class="db-meta" id="devDbMeta">Mode: - | Total Akun: 0 | Lock: -</div>
+      <div class="account-list" id="devAccountList">Memuat akun...</div>
+    </div>
+
+    <div class="card">
+      <h3>Lock Target (Antar-HP)</h3>
+      <form id="devLockForm" autocomplete="off">
+        <label for="targetAccount">Akun Target (Nama Akun)</label>
+        <input id="targetAccount" type="text" list="accountDatalist" placeholder="Pilih atau ketik nama akun target" required />
+        <datalist id="accountDatalist"></datalist>
+
+        <label for="lockCustomText">Text Custom di Atas Sandi</label>
+        <input id="lockCustomText" type="text" maxlength="80" placeholder="Contoh: AKUN DIKUNCI OLEH KINGZZ" required />
+
+        <label for="lockPinInput">Sandi (Angka 0–9)</label>
+        <input id="lockPinInput" type="password" inputmode="numeric" pattern="[0-9]*" maxlength="12" placeholder="Contoh: 1234" required />
+
+        <div class="keypad-preview">
+          <button type="button" class="mini-key" data-digit="0">0</button>
+          <button type="button" class="mini-key" data-digit="1">1</button>
+          <button type="button" class="mini-key" data-digit="2">2</button>
+          <button type="button" class="mini-key" data-digit="3">3</button>
+          <button type="button" class="mini-key" data-digit="4">4</button>
+          <button type="button" class="mini-key" data-digit="5">5</button>
+          <button type="button" class="mini-key" data-digit="6">6</button>
+          <button type="button" class="mini-key" data-digit="7">7</button>
+          <button type="button" class="mini-key" data-digit="8">8</button>
+          <button type="button" class="mini-key" data-digit="9">9</button>
+          <button type="button" class="mini-key warn" id="btnPinClear">CLR</button>
+        </div>
+
+        <div class="row-gap">
+          <button type="submit" class="btn btn-pink" id="btnLockAccount">Lock Target</button>
+          <button type="button" class="btn btn-cyan" id="btnUnlockRemote">Buka Lock</button>
+        </div>
+      </form>
+      <div class="auth-msg" id="devMsg"></div>
+    </div>
+
+    <div class="card">
+      <div class="dev-subhead">
+        <h3>Lokasi Presisi</h3>
+        <button type="button" class="btn btn-yellow sm" id="btnGetLocation">Ambil GPS Presisi</button>
+      </div>
+      <div class="loc-box" id="devLocationBox">Belum ada data koordinat.</div>
+    </div>
+
+    <div class="card">
+      <div class="dev-subhead">
+        <h3>Foto Depan / Belakang</h3>
+        <div class="row-inline">
+          <button type="button" class="btn btn-purple sm" id="btnSnapFront">Foto Depan</button>
+          <button type="button" class="btn btn-green sm" id="btnSnapBack">Foto Belakang</button>
+          <button type="button" class="btn btn-cyan sm hidden" id="btnDownloadPhoto">Simpan Foto</button>
+        </div>
+      </div>
+      <div class="snap-wrap">
+        <video id="devVideo" playsinline autoplay muted class="hidden"></video>
+        <img id="devPhotoPreview" alt="Preview Foto Dev" class="hidden" />
+        <div class="snap-status" id="devPhotoStatus">Siap ambil foto depan atau belakang.</div>
+      </div>
+    </div>
+  </section>
+
+  <!-- Fullscreen Lock Screen Overlay (Pin 1-9, 0 di bawah) -->
+  <div class="lock-screen" id="lockScreen" aria-hidden="true">
+    <div class="lock-box">
+      <div class="lock-tag">DEVICE LOCKED</div>
+      <div class="lock-account" id="lsAccount">Akun: -</div>
+      <div class="lock-custom-text" id="lsCustomText">Text Custom</div>
+      <div class="lock-prompt">Masukan pass</div>
+
+      <div class="pin-dots" id="pinDots">
+        <span></span><span></span><span></span><span></span>
+      </div>
+
+      <div class="numpad">
+        <button type="button" class="num-btn" data-num="1">1</button>
+        <button type="button" class="num-btn" data-num="2">2</button>
+        <button type="button" class="num-btn" data-num="3">3</button>
+        <button type="button" class="num-btn" data-num="4">4</button>
+        <button type="button" class="num-btn" data-num="5">5</button>
+        <button type="button" class="num-btn" data-num="6">6</button>
+        <button type="button" class="num-btn" data-num="7">7</button>
+        <button type="button" class="num-btn" data-num="8">8</button>
+        <button type="button" class="num-btn" data-num="9">9</button>
+        <button type="button" class="num-btn ghost" id="btnNumBack">⌫</button>
+        <button type="button" class="num-btn" data-num="0">0</button>
+        <button type="button" class="num-btn ghost" id="btnNumFs">FS</button>
+      </div>
+
+      <button type="button" class="btn btn-green full" id="btnUnlockSubmit">Buka</button>
+      <div class="lock-error" id="lockError"></div>
+    </div>
+  </div>
+
+  <script src="app.js"></script>
+</body>
+</html>
