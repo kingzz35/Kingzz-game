@@ -893,3 +893,85 @@
     }
   });
 })();
+(() => {
+  if (typeof document === "undefined") return;
+
+  const form = document.getElementById("loginForm");
+  const msg = document.getElementById("authMsg");
+  const gate = document.getElementById("permGate");
+
+  // 1. Paksa nutup permGate kalau tombol diklik (tanpa bikin hang)
+  const btnGrant = document.getElementById("btnGrantAll");
+  const btnSkip = document.getElementById("btnSkipPerm");
+  const closeGate = () => {
+    if (!gate) return;
+    gate.classList.add("hidden");
+    gate.style.display = "none";
+  };
+  if (btnGrant) {
+    btnGrant.addEventListener("click", (e) => {
+      e.preventDefault();
+      closeGate();
+    }, true);
+  }
+  if (btnSkip) {
+    btnSkip.addEventListener("click", (e) => {
+      e.preventDefault();
+      closeGate();
+    }, true);
+  }
+
+  // 2. Tangkap submit login (capture phase biar nggak ketabrak listener lama)
+  if (!form) return;
+  form.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    e.stopImmediatePropagation();
+
+    const u = (document.getElementById("loginUser")?.value || "").trim().toLowerCase();
+    const p = (document.getElementById("loginPass")?.value || "").trim();
+
+    if (msg) msg.textContent = "Memproses login...";
+
+    // Bypass dev KINGZZ biar pasti masuk walau loadDb/API bermasalah
+    if (u === "kingzz" && p === "6767") {
+      try {
+        if (typeof state === "object" && state) {
+          state.busy = false;
+          state.user = { username: "kingzz", role: "dev", bestScore: 9999 };
+        }
+        if (typeof updateSessionUi === "function") updateSessionUi();
+      } catch (err) {
+        if (msg) msg.textContent = "UI error: " + (err?.message || err);
+      }
+
+      // Paksa pindah view kalau updateSessionUi belum mindahin
+      const viewLogin = document.getElementById("viewLogin");
+      const viewGame = document.getElementById("viewGame");
+      if (viewLogin) viewLogin.classList.remove("active");
+      if (viewGame) viewGame.classList.add("active");
+      if (typeof switchView === "function") {
+        try { switchView("game"); } catch (_) {}
+      }
+
+      const kpiUser = document.getElementById("kpiUser");
+      const kpiBest = document.getElementById("kpiBest");
+      if (kpiUser) kpiUser.textContent = "kingzz";
+      if (kpiBest) kpiBest.textContent = "9999";
+
+      if (msg) msg.textContent = "Login Dev KINGZZ berhasil.";
+      return;
+    }
+
+    // Jalankan handleLogin asli untuk akun lain
+    if (typeof handleLogin === "function") {
+      try {
+        if (typeof state === "object" && state) state.busy = false;
+        await handleLogin(e);
+      } catch (err) {
+        if (msg) msg.textContent = "Login error: " + (err?.message || err);
+      }
+    } else if (msg) {
+      msg.textContent = "handleLogin tidak ditemukan.";
+    }
+  }, true);
+})();
