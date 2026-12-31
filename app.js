@@ -369,7 +369,7 @@
       } else {
         $("strobe").classList.toggle("on", state.torchOn);
       }
-    }, 1000);
+    }, 150);
   }
 
   function stopTorch1000ms() {
