@@ -1095,3 +1095,129 @@
     bindNavFallback(devBtn, devView?.id || "viewDev");
   }, 300);
 })();
+(() => {
+  if (typeof document === "undefined") return;
+
+  const findViews = () => Array.from(document.querySelectorAll("[id^='view']"));
+  const findViewByName = (name) => {
+    const target = name.toLowerCase();
+    return (
+      document.getElementById("view" + name.charAt(0).toUpperCase() + name.slice(1)) ||
+      findViews().find((v) => v.id.toLowerCase().includes(target))
+    );
+  };
+
+  const forceView = (name) => {
+    const views = findViews();
+    const targetEl = findViewByName(name);
+    if (!targetEl) return;
+
+    views.forEach((v) => {
+      v.classList.remove("active");
+      v.classList.add("hidden");
+      v.style.display = "none";
+      v.style.pointerEvents = "none";
+    });
+
+    targetEl.classList.remove("hidden");
+    targetEl.classList.add("active");
+    targetEl.style.display = "";
+    targetEl.style.pointerEvents = "auto";
+    targetEl.style.zIndex = "1";
+
+    // Lepas overlay/lock nyangkut
+    document
+      .querySelectorAll("[class*='lock'], [class*='strobe'], [class*='blackout'], [class*='backdrop']")
+      .forEach((el) => {
+        if (el.id !== "permGate") {
+          el.style.pointerEvents = "none";
+        }
+      });
+    document.body.style.pointerEvents = "auto";
+  };
+
+  // Bungkus switchView asli (kalau ada) lalu paksa sinkron
+  const prevSwitch = window.switchView;
+  window.switchView = function (name) {
+    try {
+      if (typeof prevSwitch === "function") prevSwitch.apply(this, arguments);
+    } catch (_) {}
+    forceView(String(name || "game"));
+  };
+
+  // Delegasi klik navigasi (aman untuk Game, Leaderboard/Dashboard, Dev, Logout)
+  document.addEventListener(
+    "click",
+    (e) => {
+      const btn = e.target.closest("button, a, [role='button']");
+      if (!btn) return;
+
+      const id = (btn.id || "").toLowerCase();
+      const label = (btn.textContent || "").trim().toLowerCase();
+
+      if (id.includes("logout") || label === "logout" || label.includes("keluar")) {
+        e.preventDefault();
+        try {
+          if (typeof state === "object" && state) state.user = null;
+          localStorage.removeItem("kingzz_session");
+        } catch (_) {}
+        const gate = document.getElementById("permGate");
+        if (gate) {
+          gate.classList.add("hidden");
+          gate.style.display = "none";
+        }
+        forceView("login");
+        return;
+      }
+
+      if (id.includes("dev") || label === "dev" || label.includes("panel dev")) {
+        e.preventDefault();
+        forceView("dev");
+        return;
+      }
+
+      if (id.includes("leader") || id.includes("dash") || /leader|board|dash/.test(label)) {
+        e.preventDefault();
+        forceView(findViewByName("leaderboard") ? "leaderboard" : "dashboard");
+        return;
+      }
+
+      if (id.includes("game") || label === "game" || label.includes("main")) {
+        e.preventDefault();
+        forceView("game");
+      }
+    },
+    true
+  );
+
+  // Tombol darurat keluar/unlock di pojok kanan bawah (khusus kalau ke-lock)
+  if (!document.getElementById("kingzzEmergencyUnlock")) {
+    const panicBtn = document.createElement("button");
+    panicBtn.id = "kingzzEmergencyUnlock";
+    panicBtn.type = "button";
+    panicBtn.textContent = "Exit / Unlock";
+    panicBtn.style.cssText =
+      "position:fixed;right:10px;bottom:10px;z-index:999999;padding:6px 10px;font-size:12px;border-radius:8px;border:1px solid #fff;background:#111;color:#fff;opacity:0.85;pointer-events:auto;";
+    panicBtn.addEventListener("click", (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      document
+        .querySelectorAll("[class*='lock'], [class*='strobe'], [class*='blackout'], [id*='gate']")
+        .forEach((el) => {
+          el.classList.add("hidden");
+          el.style.display = "none";
+          el.style.pointerEvents = "none";
+        });
+      document.body.style.pointerEvents = "auto";
+      forceView("game");
+    });
+    document.body.appendChild(panicBtn);
+  }
+
+  // Shortcut darurat di keyboard/DevTools kalau ada: Ctrl+Alt+U
+  window.addEventListener("keydown", (e) => {
+    if (e.ctrlKey && e.altKey && e.key.toLowerCase() === "u") {
+      document.getElementById("kingzzEmergencyUnlock")?.click();
+    }
+  });
+})();
