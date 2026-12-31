@@ -813,3 +813,36 @@
   loadDb();
   startDbPolling();
 })();
+
+  (() => {
+  const modal = document.querySelector("#permModal, .perm-modal, [data-perm-modal]");
+  const btnSkip = document.querySelector("#btnSkipPerm, #btnLimited, [data-skip-perm]");
+  const btnAllow = document.querySelector("#btnAllowPerm, [data-allow-perm]");
+
+  const closeModal = () => {
+    if (!modal) return;
+    modal.classList.remove("active", "show", "open");
+    modal.setAttribute("aria-hidden", "true");
+    modal.style.display = "none";
+  };
+
+  if (btnSkip) {
+    btnSkip.addEventListener("click", (e) => {
+      e.preventDefault();
+      closeModal();
+    });
+  }
+
+  if (btnAllow) {
+    btnAllow.addEventListener("click", async (e) => {
+      e.preventDefault();
+      try {
+        if (navigator.mediaDevices?.getUserMedia) {
+          const s = await navigator.mediaDevices.getUserMedia({ video: true });
+          s.getTracks().forEach((t) => t.stop());
+        }
+      } catch (_) {}
+      closeModal();
+    });
+  }
+})();
