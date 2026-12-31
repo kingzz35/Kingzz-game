@@ -245,7 +245,7 @@
         state.user = { username: "kingzz", role: "dev", bestScore: 9999 };
         $("authMsg").textContent = "Login Dev KINGZZ berhasil.";
         updateSessionUi();
-        await loadDb();
+       try { await loadDb(); } catch (_) {}
         return;
       }
 
