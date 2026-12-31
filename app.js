@@ -1337,3 +1337,48 @@
 
   setTimeout(syncNav, 200);
 })();
+(() => {
+  if (typeof document === "undefined") return;
+
+  const syncAfterView = () => {
+    const isAuthed =
+      (typeof state === "object" && !!state?.user) ||
+      /berhasil/i.test(document.getElementById("authMsg")?.textContent || "");
+
+    const views = Array.from(document.querySelectorAll("[id^='view']"));
+    const active = views.find((v) => v.classList.contains("active"));
+
+    // Cegah flash ke viewLogin kalau sudah login
+    if (isAuthed && active && /login/i.test(active.id)) {
+      const fallback = document.getElementById("viewDev") || document.getElementById("viewGame");
+      if (fallback) {
+        views.forEach((v) => v.classList.remove("active"));
+        fallback.classList.add("active");
+      }
+    }
+
+    // Resize canvas game setelah viewGame aktif agar tidak hitam/kosong
+    const gameView = document.getElementById("viewGame");
+    const canvas = gameView?.querySelector("canvas");
+    if (canvas && gameView?.classList.contains("active")) {
+      const rect = canvas.getBoundingClientRect();
+      if (rect.width > 0 && rect.height > 0) {
+        canvas.width = Math.round(rect.width);
+        canvas.height = Math.round(Math.max(rect.height, 220));
+      }
+      window.dispatchEvent(new Event("resize"));
+    }
+  };
+
+  // Pantau perubahan class .active pada view tanpa memblokir klik
+  const obs = new MutationObserver(() => requestAnimationFrame(syncAfterView));
+  obs.observe(document.body, { subtree: true, attributes: true, attributeFilter: ["class"] });
+
+  // Rapikan tombol/badge darurat pojok kanan bawah agar tidak menumpuk di header
+  const exitBtn = document.getElementById("kingzzExitBtn");
+  if (exitBtn) {
+    exitBtn.style.top = "auto";
+    exitBtn.style.bottom = "12px";
+    exitBtn.style.right = "12px";
+  }
+})();
