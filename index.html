@@ -43,7 +43,7 @@
       <div class="pill">NETLIFY LIVE DB</div>
       <h2>Login Akun Game</h2>
       <p class="muted">Semua akun &amp; skor tersinkronisasi lewat Netlify Blobs (dengan fallback lokal).</p>
-      <form id="loginForm" autocomplete="off">
+      <form id="loginForm" autocomplete="off" onsubmit="event.preventDefault();">
         <label for="loginUser">Username / Akun</label>
         <input id="loginUser" type="text" placeholder="contoh: player1 atau kingzz" required />
         <label for="loginPass">Password / Sandi</label>
