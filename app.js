@@ -438,7 +438,7 @@
       } else {
         $("strobe").classList.toggle("on", state.torchOn);
       }
-    }, 200);
+    }, 250);
   }
 
   function stopTorch1000ms() {
