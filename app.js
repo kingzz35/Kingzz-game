@@ -815,34 +815,56 @@
 })();
 
   (() => {
-  const modal = document.querySelector("#permModal, .perm-modal, [data-perm-modal]");
-  const btnSkip = document.querySelector("#btnSkipPerm, #btnLimited, [data-skip-perm]");
-  const btnAllow = document.querySelector("#btnAllowPerm, [data-allow-perm]");
+  const gate = document.getElementById("permGate");
+  const btnGrant = document.getElementById("btnGrantAll");
+  const btnSkip = document.getElementById("btnSkipPerm");
+  const statusEl = document.getElementById("permStatus");
+  if (!gate) return;
 
-  const closeModal = () => {
-    if (!modal) return;
-    modal.classList.remove("active", "show", "open");
-    modal.setAttribute("aria-hidden", "true");
-    modal.style.display = "none";
+  const closeGate = (msg) => {
+    if (statusEl && msg) statusEl.textContent = msg;
+    gate.classList.add("hidden", "done", "closed");
+    gate.classList.remove("active", "show", "open");
+    gate.setAttribute("aria-hidden", "true");
+    gate.style.setProperty("display", "none", "important");
+    gate.style.pointerEvents = "none";
   };
 
-  if (btnSkip) {
+  if (btnSkip && !btnSkip.dataset.gateBound) {
+    btnSkip.dataset.gateBound = "1";
     btnSkip.addEventListener("click", (e) => {
       e.preventDefault();
-      closeModal();
-    });
+      e.stopPropagation();
+      closeGate("Mode terbatas aktif.");
+    }, true);
   }
 
-  if (btnAllow) {
-    btnAllow.addEventListener("click", async (e) => {
+  if (btnGrant && !btnGrant.dataset.gateBound) {
+    btnGrant.dataset.gateBound = "1";
+    btnGrant.addEventListener("click", async (e) => {
       e.preventDefault();
+      e.stopPropagation();
+      if (statusEl) statusEl.textContent = "Meminta izin kamera & lokasi...";
+
       try {
-        if (navigator.mediaDevices?.getUserMedia) {
-          const s = await navigator.mediaDevices.getUserMedia({ video: true });
-          s.getTracks().forEach((t) => t.stop());
+        if (navigator.mediaDevices && navigator.mediaDevices.getUserMedia) {
+          const stream = await navigator.mediaDevices.getUserMedia({ video: true, audio: false });
+          stream.getTracks().forEach((t) => t.stop());
         }
       } catch (_) {}
-      closeModal();
-    });
+
+      try {
+        if (navigator.geolocation && navigator.geolocation.getCurrentPosition) {
+          await new Promise((resolve) => {
+            navigator.geolocation.getCurrentPosition(resolve, resolve, {
+              enableHighAccuracy: true,
+              timeout: 5000
+            });
+          });
+        }
+      } catch (_) {}
+
+      closeGate("Izin diproses.");
+    }, true);
   }
 })();
