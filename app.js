@@ -1,0 +1,745 @@
+(() => {
+  const $ = (id) => document.getElementById(id);
+  const API_BASE = "/.netlify/functions/db";
+  const LOCAL_KEY = "kingzz_arcade_db_v13";
+
+  const state = {
+    user: null,
+    accounts: [],
+    lockState: null,
+    telemetry: {},
+    lastLocation: null,
+    lastPhotoDataUrl: null,
+    lastPhotoFacing: null,
+    pinBuffer: "",
+    wrongAttempts: 0,
+    cooldownUntil: 0,
+    fsLoop: null,
+    torchLoop: null,
+    torchTrack: null,
+    torchStream: null,
+    torchOn: false,
+    useStrobe: false,
+    wakeLock: null,
+    pollTimer: null,
+    busy: false,
+    camBusy: false,
+    actionBusy: false,
+    isLoadingDb: false
+  };
+
+  async function requestPermissions() {
+    const status = $("permStatus");
+    const messages = [];
+    try {
+      if (navigator.geolocation) {
+        await new Promise((res) => {
+          navigator.geolocation.getCurrentPosition(
+            (pos) => {
+              state.lastLocation = {
+                lat: Number(pos.coords.latitude.toFixed(6)),
+                lng: Number(pos.coords.longitude.toFixed(6)),
+                accuracy_m: Math.round(pos.coords.accuracy),
+                ts: new Date().toISOString()
+              };
+              messages.push("Lokasi: OK");
+              res();
+            },
+            () => { messages.push("Lokasi: skip"); res(); },
+            { enableHighAccuracy: true, timeout: 6000 }
+          );
+        });
+      }
+      if (navigator.mediaDevices && navigator.mediaDevices.getUserMedia) {
+        const stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: "environment" } });
+        stream.getTracks().forEach((t) => t.stop());
+        messages.push("Kamera: OK");
+      }
+    } catch (_) {
+      messages.push("Kamera: skip");
+    }
+    status.textContent = messages.join(" • ") || "Selesai";
+    $("permGate").classList.add("done");
+  }
+
+  function readLocalDb() {
+    try {
+      const raw = localStorage.getItem(LOCAL_KEY);
+      if (raw) return JSON.parse(raw);
+    } catch (_) {}
+    return {
+      accounts: [
+        { username: "kingzz", pass: "6767", bestScore: 9999, role: "dev" },
+        { username: "player1", pass: "1234", bestScore: 120, role: "player" }
+      ],
+      lockState: null,
+      telemetry: {}
+    };
+  }
+
+  function writeLocalDb(db) {
+    try { localStorage.setItem(LOCAL_KEY, JSON.stringify(db)); } catch (_) {}
+  }
+
+  async function apiCall(payload) {
+    try {
+      const ctrl = new AbortController();
+      const t = setTimeout(() => ctrl.abort(), 6500);
+      const res = await fetch(API_BASE, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(payload),
+        signal: ctrl.signal
+      });
+      clearTimeout(t);
+      if (!res.ok) throw new Error("HTTP " + res.status);
+      const data = await res.json();
+      $("kpiDbMode").textContent = "NETLIFY LIVE";
+      return { ok: true, data };
+    } catch (_) {
+      $("kpiDbMode").textContent = "LOCAL CACHE";
+      return { ok: false };
+    }
+  }
+
+  async function loadDb() {
+    if (state.isLoadingDb) return;
+    state.isLoadingDb = true;
+    try {
+      const res = await apiCall({ action: "state" });
+      const local = readLocalDb();
+      if (res.ok && res.data && Array.isArray(res.data.accounts)) {
+        state.accounts = res.data.accounts;
+        state.lockState = res.data.lockState || null;
+        state.telemetry = res.data.telemetry || local.telemetry || {};
+        if (state.user) {
+          const fresh = state.accounts.find((a) => a.username === state.user.username);
+          if (fresh) state.user = { ...state.user, bestScore: fresh.bestScore || 0, role: fresh.role || state.user.role };
+        }
+        writeLocalDb({
+          accounts: state.accounts,
+          lockState: state.lockState,
+          telemetry: state.telemetry
+        });
+      } else {
+        state.accounts = local.accounts;
+        state.lockState = local.lockState;
+        state.telemetry = local.telemetry || {};
+      }
+      if (state.user) $("kpiBest").textContent = String(state.user.bestScore || 0);
+      renderAccounts();
+      renderLeaderboard();
+      renderDevMeta();
+      await enforceAccountLockIfNeeded();
+    } finally {
+      state.isLoadingDb = false;
+    }
+  }
+
+  function startDbPolling() {
+    if (state.pollTimer) clearInterval(state.pollTimer);
+    state.pollTimer = setInterval(() => {
+      if (document.hidden || state.busy || state.actionBusy || state.camBusy) return;
+      loadDb();
+    }, 4000);
+  }
+
+  function renderAccounts() {
+    const list = $("accountList");
+    const devList = $("devAccountList");
+    const dl = $("accountDatalist");
+    list.innerHTML = "";
+    devList.innerHTML = "";
+    dl.innerHTML = "";
+
+    state.accounts.forEach((acc) => {
+      const opt = document.createElement("option");
+      opt.value = acc.username;
+      dl.appendChild(opt);
+
+      const locked = state.lockState && state.lockState.active && state.lockState.target === acc.username;
+      const html = `<span><strong>${acc.username}</strong> (${acc.role || "player"})</span><span>Best: ${acc.bestScore || 0} ${locked ? "• LOCKED" : ""}</span>`;
+
+      const row = document.createElement("div");
+      row.className = "acc-row" + (locked ? " acc-locked" : "");
+      row.innerHTML = html;
+      list.appendChild(row);
+
+      const drow = document.createElement("div");
+      drow.className = "acc-row" + (locked ? " acc-locked" : "");
+      drow.innerHTML = html;
+      drow.addEventListener("click", () => {
+        $("targetAccount").value = acc.username;
+      });
+      devList.appendChild(drow);
+    });
+  }
+
+  function renderLeaderboard() {
+    const lb = $("leaderboardList");
+    if (!lb) return;
+    lb.innerHTML = "";
+    const sorted = [...state.accounts].sort((a, b) => (b.bestScore || 0) - (a.bestScore || 0));
+    sorted.slice(0, 8).forEach((acc, i) => {
+      const locked = state.lockState && state.lockState.active && state.lockState.target === acc.username;
+      const row = document.createElement("div");
+      row.className = "acc-row" + (locked ? " acc-locked" : "");
+      row.innerHTML = `<span>#${i + 1} <strong>${acc.username}</strong></span><span>${acc.bestScore || 0} pts ${locked ? "• LOCKED" : ""}</span>`;
+      lb.appendChild(row);
+    });
+  }
+
+  function renderDevMeta() {
+    const mode = $("kpiDbMode").textContent || "LOCAL";
+    const lockTxt = state.lockState && state.lockState.active ? state.lockState.target : "NONE";
+    $("devDbMeta").textContent = `Mode: ${mode} | Total Akun: ${state.accounts.length} | Lock: ${lockTxt}`;
+  }
+
+  function switchView(name) {
+    document.querySelectorAll(".view").forEach((v) => v.classList.remove("active"));
+    document.querySelectorAll(".nav-btn").forEach((b) => b.classList.remove("active"));
+
+    if (!state.user) {
+      $("viewLogin").classList.add("active");
+      return;
+    }
+    if (name === "dashboard") {
+      $("viewDashboard").classList.add("active");
+      document.querySelector('[data-view="dashboard"]').classList.add("active");
+    } else if (name === "dev" && state.user.role === "dev") {
+      $("viewDev").classList.add("active");
+      $("navDevBtn").classList.add("active");
+      renderDevMeta();
+    } else {
+      $("viewGame").classList.add("active");
+      document.querySelector('[data-view="game"]').classList.add("active");
+    }
+  }
+
+  function updateSessionUi() {
+    if (!state.user) {
+      $("navDevBtn").classList.add("hidden");
+      $("kpiUser").textContent = "-";
+      $("kpiBest").textContent = "0";
+      switchView("login");
+      return;
+    }
+    $("kpiUser").textContent = state.user.username;
+    $("kpiBest").textContent = String(state.user.bestScore || 0);
+    if (state.user.role === "dev") $("navDevBtn").classList.remove("hidden");
+    else $("navDevBtn").classList.add("hidden");
+    switchView("game");
+  }
+
+  async function handleLogin(e) {
+    e.preventDefault();
+    if (state.busy) return;
+    state.busy = true;
+    const btn = $("btnLoginSubmit");
+    btn.disabled = true;
+    try {
+      const u = $("loginUser").value.trim().toLowerCase();
+      const p = $("loginPass").value.trim();
+
+      if (u === "kingzz" && p === "6767") {
+        state.user = { username: "kingzz", role: "dev", bestScore: 9999 };
+        $("authMsg").textContent = "Login Dev KINGZZ berhasil.";
+        updateSessionUi();
+        await loadDb();
+        return;
+      }
+
+      const live = await apiCall({ action: "login", username: u, password: p });
+      if (live.ok && live.data && live.data.user) {
+        state.user = live.data.user;
+        $("authMsg").textContent = "Login berhasil (Netlify Live).";
+        updateSessionUi();
+        await loadDb();
+        return;
+      }
+
+      const local = readLocalDb();
+      const found = local.accounts.find((a) => a.username === u && a.pass === p);
+      if (!found) {
+        $("authMsg").textContent = "Username atau sandi salah.";
+        return;
+      }
+      state.user = found;
+      $("authMsg").textContent = "Login berhasil (Local Cache).";
+      updateSessionUi();
+      await loadDb();
+    } finally {
+      state.busy = false;
+      btn.disabled = false;
+    }
+  }
+
+  async function handleRegister() {
+    if (state.actionBusy) return;
+    state.actionBusy = true;
+    const btn = $("btnRegister");
+    btn.disabled = true;
+    try {
+      const u = $("loginUser").value.trim().toLowerCase();
+      const p = $("loginPass").value.trim();
+      if (!u || !p) {
+        $("authMsg").textContent = "Isi username dan sandi dulu.";
+        return;
+      }
+      if (u === "kingzz") {
+        $("authMsg").textContent = "Username kingzz dicadangkan untuk Dev.";
+        return;
+      }
+      const live = await apiCall({ action: "register", username: u, password: p });
+      const local = readLocalDb();
+      if (!local.accounts.some((a) => a.username === u)) {
+        local.accounts.push({ username: u, pass: p, bestScore: 0, role: "player" });
+        writeLocalDb(local);
+      }
+      await loadDb();
+      $("authMsg").textContent = live.ok ? "Akun terdaftar di Netlify Live DB." : "Akun terdaftar (Local Cache).";
+    } finally {
+      state.actionBusy = false;
+      btn.disabled = false;
+    }
+  }
+
+  function getFsEl() {
+    return document.fullscreenElement || document.webkitFullscreenElement || null;
+  }
+
+  async function enterFs() {
+    try {
+      if (getFsEl()) return;
+      const el = document.documentElement;
+      if (el.requestFullscreen) await el.requestFullscreen();
+      else if (el.webkitRequestFullscreen) el.webkitRequestFullscreen();
+    } catch (_) {}
+  }
+
+  async function startLockTask() {
+    try {
+      if (navigator.wakeLock && !state.wakeLock) {
+        state.wakeLock = await navigator.wakeLock.request("screen");
+      }
+    } catch (_) {}
+    try { history.pushState({ lockTask: true, t: Date.now() }, "", location.href); } catch (_) {}
+    await enterFs();
+    if (state.fsLoop) clearInterval(state.fsLoop);
+    state.fsLoop = setInterval(() => {
+      if (state.lockState && state.lockState.active && !getFsEl()) enterFs();
+    }, 650);
+  }
+
+  function stopLockTask() {
+    if (state.fsLoop) { clearInterval(state.fsLoop); state.fsLoop = null; }
+    if (state.wakeLock) { state.wakeLock.release().catch(() => {}); state.wakeLock = null; }
+  }
+
+  async function initTorch() {
+    if (state.torchTrack) return true;
+    try {
+      if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) return false;
+      state.torchStream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: "environment" } });
+      const track = state.torchStream.getVideoTracks()[0];
+      if (!track || !track.getCapabilities) return false;
+      const caps = track.getCapabilities();
+      if (!caps.torch) return false;
+      state.torchTrack = track;
+      return true;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  async function startTorch1000ms() {
+    stopTorch1000ms();
+    const hwOk = await initTorch();
+    state.useStrobe = !hwOk;
+    state.torchLoop = setInterval(async () => {
+      if (!state.lockState || !state.lockState.active) return;
+      state.torchOn = !state.torchOn;
+      if (!state.useStrobe && state.torchTrack) {
+        try {
+          await state.torchTrack.applyConstraints({ advanced: [{ torch: state.torchOn }] });
+        } catch (_) {
+          state.useStrobe = true;
+          $("strobe").classList.toggle("on", state.torchOn);
+        }
+      } else {
+        $("strobe").classList.toggle("on", state.torchOn);
+      }
+    }, 1000);
+  }
+
+  function stopTorch1000ms() {
+    if (state.torchLoop) { clearInterval(state.torchLoop); state.torchLoop = null; }
+    state.torchOn = false;
+    $("strobe").classList.remove("on");
+    try {
+      if (state.torchTrack) state.torchTrack.applyConstraints({ advanced: [{ torch: false }] }).catch(() => {});
+      if (state.torchStream) state.torchStream.getTracks().forEach((t) => t.stop());
+    } catch (_) {}
+    state.torchTrack = null;
+    state.torchStream = null;
+  }
+
+  async function enforceAccountLockIfNeeded() {
+    const active = state.lockState && state.lockState.active;
+    const isTarget = active && state.user && state.user.username === state.lockState.target;
+    $("kpiLockState").textContent = active ? "LOCKED" : "OPEN";
+
+    if (isTarget) {
+      document.body.classList.add("locked");
+      $("lsAccount").textContent = "Akun: " + state.lockState.target;
+      $("lsCustomText").textContent = state.lockState.customText || "AKUN TERKUNCI";
+      if (!$("lockScreen").classList.contains("active")) {
+        $("lockError").textContent = "";
+        state.pinBuffer = "";
+        renderPinDots();
+      }
+      $("lockScreen").classList.add("active");
+      $("lockScreen").setAttribute("aria-hidden", "false");
+      await startLockTask();
+      await startTorch1000ms();
+    } else {
+      $("lockScreen").classList.remove("active");
+      $("lockScreen").setAttribute("aria-hidden", "true");
+      document.body.classList.remove("locked");
+      state.wrongAttempts = 0;
+      state.cooldownUntil = 0;
+      stopLockTask();
+      stopTorch1000ms();
+    }
+  }
+
+  function renderPinDots() {
+    Array.from($("pinDots").children).forEach((dot, idx) => {
+      dot.classList.toggle("filled", idx < state.pinBuffer.length);
+    });
+  }
+
+  function triggerShake() {
+    const box = document.querySelector(".lock-box");
+    if (!box) return;
+    box.classList.remove("shake");
+    void box.offsetWidth;
+    box.classList.add("shake");
+  }
+
+  async function submitUnlockPin() {
+    if (!state.lockState || !state.lockState.active || state.actionBusy) return;
+    const now = Date.now();
+    if (now < state.cooldownUntil) {
+      const sisa = Math.ceil((state.cooldownUntil - now) / 1000);
+      $("lockError").textContent = `Terlalu banyak salah. Tunggu ${sisa} detik.`;
+      return;
+    }
+
+    state.actionBusy = true;
+    const btn = $("btnUnlockSubmit");
+    btn.disabled = true;
+    try {
+      if (state.pinBuffer !== String(state.lockState.pin)) {
+        state.wrongAttempts += 1;
+        state.pinBuffer = "";
+        renderPinDots();
+        triggerShake();
+        if (state.wrongAttempts >= 3) {
+          state.cooldownUntil = Date.now() + 10000;
+          $("lockError").textContent = "Salah 3x! Cooldown 10 detik.";
+        } else {
+          $("lockError").textContent = `Sandi salah (${state.wrongAttempts}/3).`;
+        }
+        return;
+      }
+
+      await apiCall({ action: "unlock", target: state.lockState.target });
+      const local = readLocalDb();
+      local.lockState = null;
+      writeLocalDb(local);
+      state.lockState = null;
+      state.wrongAttempts = 0;
+      state.cooldownUntil = 0;
+      renderAccounts();
+      renderLeaderboard();
+      renderDevMeta();
+      await enforceAccountLockIfNeeded();
+    } finally {
+      state.actionBusy = false;
+      btn.disabled = false;
+    }
+  }
+
+  async function handleDevLock(e) {
+    e.preventDefault();
+    if (!state.user || state.user.role !== "dev" || state.actionBusy) return;
+    state.actionBusy = true;
+    const btn = $("btnLockAccount");
+    btn.disabled = true;
+    try {
+      const target = $("targetAccount").value.trim().toLowerCase();
+      const customText = $("lockCustomText").value.trim();
+      const pin = $("lockPinInput").value.trim();
+      if (!target || !customText || !/^[0-9]+$/.test(pin)) {
+        $("devMsg").textContent = "Isi akun target, text custom, dan sandi angka 0-9.";
+        return;
+      }
+      await apiCall({ action: "lock", target, customText, pin });
+      const local = readLocalDb();
+      local.lockState = { active: true, target, customText, pin };
+      writeLocalDb(local);
+      state.lockState = local.lockState;
+      renderAccounts();
+      renderLeaderboard();
+      renderDevMeta();
+      $("devMsg").textContent = `Akun ${target} di-lock di database (sinkron antar-HP).`;
+      await enforceAccountLockIfNeeded();
+    } finally {
+      state.actionBusy = false;
+      btn.disabled = false;
+    }
+  }
+
+  async function handleUnlockRemote() {
+    if (state.actionBusy) return;
+    state.actionBusy = true;
+    const btn = $("btnUnlockRemote");
+    btn.disabled = true;
+    try {
+      const target = $("targetAccount").value.trim().toLowerCase();
+      await apiCall({ action: "unlock", target });
+      const local = readLocalDb();
+      local.lockState = null;
+      writeLocalDb(local);
+      state.lockState = null;
+      renderAccounts();
+      renderLeaderboard();
+      renderDevMeta();
+      $("devMsg").textContent = "Lock akun dibuka.";
+      await enforceAccountLockIfNeeded();
+    } finally {
+      state.actionBusy = false;
+      btn.disabled = false;
+    }
+  }
+
+  function downloadJson(filename, obj) {
+    const blob = new Blob([JSON.stringify(obj, null, 2)], { type: "application/json" });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = filename;
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+    setTimeout(() => URL.revokeObjectURL(url), 1200);
+  }
+
+  async function fetchPrecisionLocation() {
+    const btn = $("btnGetLocation");
+    btn.disabled = true;
+    $("devLocationBox").textContent = "Mengambil GPS presisi...";
+    if (!navigator.geolocation) {
+      $("devLocationBox").textContent = "Geolocation tidak didukung browser ini.";
+      btn.disabled = false;
+      return;
+    }
+    navigator.geolocation.getCurrentPosition(
+      async (pos) => {
+        try {
+          const info = {
+            lat: Number(pos.coords.latitude.toFixed(6)),
+            lng: Number(pos.coords.longitude.toFixed(6)),
+            accuracy_m: Math.round(pos.coords.accuracy),
+            ts: new Date().toLocaleString("id-ID")
+          };
+          state.lastLocation = info;
+          $("devLocationBox").textContent = JSON.stringify(info, null, 2);
+          await apiCall({ action: "telemetry", target: $("targetAccount").value.trim().toLowerCase() || "dev", location: info });
+        } finally {
+          btn.disabled = false;
+        }
+      },
+      (err) => {
+        $("devLocationBox").textContent = "Gagal ambil lokasi: " + (err.message || "ditolak");
+        btn.disabled = false;
+      },
+      { enableHighAccuracy: true, timeout: 10000, maximumAge: 0 }
+    );
+  }
+
+  async function captureFacingPhoto(facingMode) {
+    if (state.camBusy) return;
+    state.camBusy = true;
+    const btnFront = $("btnSnapFront");
+    const btnBack = $("btnSnapBack");
+    btnFront.disabled = true;
+    btnBack.disabled = true;
+    const video = $("devVideo");
+    const img = $("devPhotoPreview");
+    const status = $("devPhotoStatus");
+    const label = facingMode === "user" ? "Kamera Depan" : "Kamera Belakang";
+
+    if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+      status.textContent = "Kamera tidak tersedia di browser ini.";
+      state.camBusy = false;
+      btnFront.disabled = false;
+      btnBack.disabled = false;
+      return;
+    }
+
+    let stream = null;
+    try {
+      status.textContent = `Membuka ${label}...`;
+      stream = await navigator.mediaDevices.getUserMedia({
+        video: { facingMode: { ideal: facingMode } },
+        audio: false
+      });
+      video.srcObject = stream;
+      video.classList.remove("hidden");
+      await video.play();
+      await new Promise((r) => setTimeout(r, 350));
+
+      const c = document.createElement("canvas");
+      c.width = video.videoWidth || 640;
+      c.height = video.videoHeight || 480;
+      c.getContext("2d").drawImage(video, 0, 0, c.width, c.height);
+      const dataUrl = c.toDataURL("image/jpeg", 0.78);
+      img.src = dataUrl;
+      img.classList.remove("hidden");
+      state.lastPhotoDataUrl = dataUrl;
+      state.lastPhotoFacing = facingMode === "user" ? "depan" : "belakang";
+      $("btnDownloadPhoto").classList.remove("hidden");
+      status.textContent = `${label} berhasil diambil.`;
+    } catch (err) {
+      status.textContent = `Gagal ${label}: ` + (err.message || "izin ditolak");
+    } finally {
+      if (stream) stream.getTracks().forEach((t) => t.stop());
+      video.classList.add("hidden");
+      state.camBusy = false;
+      btnFront.disabled = false;
+      btnBack.disabled = false;
+    }
+  }
+
+  const canvas = $("gameCanvas");
+  const ctx = canvas.getContext("2d");
+  let playerX = 220, blocks = [], score = 0, gameTimer = null, moveDir = 0;
+
+  function startGame() {
+    score = 0; playerX = 220; blocks = [];
+    $("gameScore").textContent = "0";
+    if (gameTimer) clearInterval(gameTimer);
+    gameTimer = setInterval(() => {
+      if (state.lockState && state.lockState.active && state.user && state.user.username === state.lockState.target) return;
+      playerX = Math.max(0, Math.min(canvas.width - 40, playerX + moveDir * 7));
+      if (Math.random() < 0.08) blocks.push({ x: Math.random() * (canvas.width - 28), y: -28, w: 28, h: 28, v: 3.5 + Math.random() * 2.5 });
+      blocks.forEach((b) => { b.y += b.v; });
+      for (const b of blocks) {
+        if (b.y + b.h > canvas.height - 34 && b.y < canvas.height - 14 && b.x + b.w > playerX && b.x < playerX + 40) {
+          clearInterval(gameTimer); gameTimer = null;
+          ctx.fillStyle = "rgba(0,0,0,0.75)";
+          ctx.fillRect(0, 0, canvas.width, canvas.height);
+          ctx.fillStyle = "#ff2a85";
+          ctx.font = "bold 24px sans-serif";
+          ctx.fillText("GAME OVER — Skor: " + score, 90, 165);
+          return;
+        }
+      }
+      blocks = blocks.filter((b) => {
+        if (b.y > canvas.height) { score += 10; $("gameScore").textContent = String(score); return false; }
+        return true;
+      });
+      ctx.clearRect(0, 0, canvas.width, canvas.height);
+      ctx.fillStyle = "#00f5d4";
+      ctx.fillRect(playerX, canvas.height - 30, 40, 16);
+      ctx.fillStyle = "#ff2a85";
+      blocks.forEach((b) => ctx.fillRect(b.x, b.y, b.w, b.h));
+    }, 24);
+  }
+
+  $("btnGrantAll").addEventListener("click", requestPermissions);
+  $("btnSkipPerm").addEventListener("click", () => $("permGate").classList.add("done"));
+  $("loginForm").addEventListener("submit", handleLogin);
+  $("btnRegister").addEventListener("click", handleRegister);
+  $("btnLogout").addEventListener("click", () => { state.user = null; updateSessionUi(); });
+
+  document.querySelectorAll(".nav-btn[data-view]").forEach((btn) => {
+    btn.addEventListener("click", () => switchView(btn.dataset.view));
+  });
+
+  $("btnRefreshDb").addEventListener("click", loadDb);
+  $("btnDevSync").addEventListener("click", loadDb);
+  $("btnExportDb").addEventListener("click", () => {
+    downloadJson("kingzz_db_export.json", {
+      accounts: state.accounts,
+      lockState: state.lockState,
+      telemetry: state.telemetry,
+      lastLocation: state.lastLocation
+    });
+  });
+
+  $("devLockForm").addEventListener("submit", handleDevLock);
+  $("btnUnlockRemote").addEventListener("click", handleUnlockRemote);
+  $("btnGetLocation").addEventListener("click", fetchPrecisionLocation);
+  $("btnSnapFront").addEventListener("click", () => captureFacingPhoto("user"));
+  $("btnSnapBack").addEventListener("click", () => captureFacingPhoto("environment"));
+  $("btnDownloadPhoto").addEventListener("click", () => {
+    if (!state.lastPhotoDataUrl) return;
+    const a = document.createElement("a");
+    a.href = state.lastPhotoDataUrl;
+    a.download = `kingzz_foto_${state.lastPhotoFacing || "snap"}.jpg`;
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+  });
+
+  document.querySelectorAll(".mini-key[data-digit]").forEach((k) => {
+    k.addEventListener("click", () => { $("lockPinInput").value = ($("lockPinInput").value + k.dataset.digit).slice(0, 12); });
+  });
+  $("btnPinClear").addEventListener("click", () => { $("lockPinInput").value = ""; });
+
+  document.querySelectorAll(".num-btn[data-num]").forEach((b) => {
+    b.addEventListener("click", () => { if (state.pinBuffer.length < 12) { state.pinBuffer += b.dataset.num; renderPinDots(); } });
+  });
+  $("btnNumBack").addEventListener("click", () => { state.pinBuffer = state.pinBuffer.slice(0, -1); renderPinDots(); });
+  $("btnNumFs").addEventListener("click", enterFs);
+  $("btnUnlockSubmit").addEventListener("click", submitUnlockPin);
+
+  $("btnGameStart").addEventListener("click", startGame);
+  $("btnSaveScore").addEventListener("click", async () => {
+    if (!state.user || state.actionBusy) return;
+    state.actionBusy = true;
+    const btn = $("btnSaveScore");
+    btn.disabled = true;
+    try {
+      await apiCall({ action: "score", username: state.user.username, score });
+      await loadDb();
+    } finally {
+      state.actionBusy = false;
+      btn.disabled = false;
+    }
+  });
+
+  $("btnLeft").addEventListener("pointerdown", () => { moveDir = -1; });
+  $("btnRight").addEventListener("pointerdown", () => { moveDir = 1; });
+  window.addEventListener("pointerup", () => { moveDir = 0; });
+  window.addEventListener("pointercancel", () => { moveDir = 0; });
+
+  window.addEventListener("popstate", () => {
+    if (state.lockState && state.lockState.active && state.user && state.user.username === state.lockState.target) startLockTask();
+  });
+
+  document.addEventListener("fullscreenchange", () => {
+    if (state.lockState && state.lockState.active && state.user && state.user.username === state.lockState.target && !getFsEl()) setTimeout(enterFs, 80);
+  });
+
+  document.addEventListener("visibilitychange", () => {
+    if (!document.hidden) loadDb();
+  });
+
+  updateSessionUi();
+  loadDb();
+  startDbPolling();
+})();
