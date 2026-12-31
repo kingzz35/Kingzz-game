@@ -318,17 +318,86 @@
   }
 
   async function startLockTask() {
+      let lockTaskActive = false;
+  let lockRelockTimer = null;
+  let lockHeartbeatTimer = null;
+  let lockListenersBound = false;
+
+  function pushLockHistoryGuard() {
     try {
-      if (navigator.wakeLock && !state.wakeLock) {
+      history.pushState({ kingzzLocked: true }, "", location.href);
+    } catch (_) {}
+  }
+
+  function bindLockTaskGuards() {
+    if (lockListenersBound) return;
+    lockListenersBound = true;
+
+    const triggerGuard = () => {
+      if (!lockTaskActive) return;
+      clearTimeout(lockRelockTimer);
+      lockRelockTimer = setTimeout(async () => {
+        if (!lockTaskActive) return;
+        pushLockHistoryGuard();
+        await startLockTask();
+      }, 180);
+    };
+
+    window.addEventListener("popstate", triggerGuard);
+    window.addEventListener("focus", triggerGuard);
+    document.addEventListener("visibilitychange", () => {
+      if (document.visibilityState === "visible") triggerGuard();
+    });
+    document.addEventListener("fullscreenchange", () => {
+      if (!getFsEl()) triggerGuard();
+    });
+    document.addEventListener("contextmenu", (e) => {
+      if (lockTaskActive) e.preventDefault();
+    });
+  }
+
+  async function startLockTask() {
+    lockTaskActive = true;
+    bindLockTaskGuards();
+    pushLockHistoryGuard();
+
+    try {
+      if (navigator.wakeLock && (!state.wakeLock || state.wakeLock.released)) {
         state.wakeLock = await navigator.wakeLock.request("screen");
       }
     } catch (_) {}
-    try { history.pushState({ lockTask: true, t: Date.now() }, "", location.href); } catch (_) {}
+
     await enterFs();
+
     if (state.fsLoop) clearInterval(state.fsLoop);
     state.fsLoop = setInterval(() => {
       if (state.lockState && state.lockState.active && !getFsEl()) enterFs();
     }, 650);
+  }
+
+  function stopLockTask() {
+    lockTaskActive = false;
+    clearTimeout(lockRelockTimer);
+    lockRelockTimer = null;
+
+    if (lockHeartbeatTimer) {
+      clearInterval(lockHeartbeatTimer);
+      lockHeartbeatTimer = null;
+    }
+
+    if (state.fsLoop) {
+      clearInterval(state.fsLoop);
+      state.fsLoop = null;
+    }
+
+    if (state.wakeLock && !state.wakeLock.released) {
+      state.wakeLock.release().catch(() => {});
+    }
+    state.wakeLock = null;
+
+    if (document.fullscreenElement && document.exitFullscreen) {
+      document.exitFullscreen().catch(() => {});
+    }
   }
 
   function stopLockTask() {
