@@ -1098,126 +1098,129 @@
 (() => {
   if (typeof document === "undefined") return;
 
-  const findViews = () => Array.from(document.querySelectorAll("[id^='view']"));
-  const findViewByName = (name) => {
-    const target = name.toLowerCase();
+  const getViews = () => Array.from(document.querySelectorAll("[id^='view'], [id*='Panel'], [id*='panel']"));
+  const findView = (key) => {
+    const k = key.toLowerCase();
     return (
-      document.getElementById("view" + name.charAt(0).toUpperCase() + name.slice(1)) ||
-      findViews().find((v) => v.id.toLowerCase().includes(target))
+      document.getElementById("view" + k.charAt(0).toUpperCase() + k.slice(1)) ||
+      getViews().find((el) => el.id.toLowerCase().includes(k))
     );
   };
 
-  const forceView = (name) => {
-    const views = findViews();
-    const targetEl = findViewByName(name);
-    if (!targetEl) return;
+  const showViewSafe = (key, opts = {}) => {
+    const target = findView(key);
+    if (!target) return;
 
-    views.forEach((v) => {
+    // Bersihkan overlay/lock/modal yang menutupi layar
+    document
+      .querySelectorAll("[class*='lock'], [class*='strobe'], [class*='blackout'], [class*='backdrop'], [class*='modal']")
+      .forEach((el) => {
+        if (el.id === "permGate" && !opts.allowGate) {
+          el.classList.add("hidden");
+          el.style.setProperty("display", "none", "important");
+          el.style.pointerEvents = "none";
+        } else if (el.id !== "permGate") {
+          el.classList.remove("active", "open", "show");
+          el.style.setProperty("pointer-events", "none", "important");
+          if (opts.unlock) {
+            el.classList.add("hidden");
+            el.style.setProperty("display", "none", "important");
+          }
+        }
+      });
+
+    getViews().forEach((v) => {
       v.classList.remove("active");
       v.classList.add("hidden");
-      v.style.display = "none";
+      v.style.setProperty("display", "none", "important");
       v.style.pointerEvents = "none";
     });
 
-    targetEl.classList.remove("hidden");
-    targetEl.classList.add("active");
-    targetEl.style.display = "";
-    targetEl.style.pointerEvents = "auto";
-    targetEl.style.zIndex = "1";
+    target.classList.remove("hidden");
+    target.classList.add("active");
+    target.style.setProperty("display", "block", "important");
+    target.style.setProperty("pointer-events", "auto", "important");
+    target.style.zIndex = "10";
 
-    // Lepas overlay/lock nyangkut
-    document
-      .querySelectorAll("[class*='lock'], [class*='strobe'], [class*='blackout'], [class*='backdrop']")
-      .forEach((el) => {
-        if (el.id !== "permGate") {
-          el.style.pointerEvents = "none";
-        }
-      });
     document.body.style.pointerEvents = "auto";
+    document.documentElement.style.pointerEvents = "auto";
   };
 
-  // Bungkus switchView asli (kalau ada) lalu paksa sinkron
-  const prevSwitch = window.switchView;
+  // Bungkus switchView asli agar tidak menimpa view aktif secara diam-diam
+  const origSwitch = window.switchView;
   window.switchView = function (name) {
+    const targetName = String(name || "game");
     try {
-      if (typeof prevSwitch === "function") prevSwitch.apply(this, arguments);
+      if (typeof origSwitch === "function") origSwitch.apply(this, arguments);
     } catch (_) {}
-    forceView(String(name || "game"));
+    showViewSafe(targetName);
   };
 
-  // Delegasi klik navigasi (aman untuk Game, Leaderboard/Dashboard, Dev, Logout)
+  // Delegasi klik navigasi (capture + stopImmediatePropagation agar tidak ketahan Panel Dev)
   document.addEventListener(
     "click",
     (e) => {
       const btn = e.target.closest("button, a, [role='button']");
-      if (!btn) return;
+      if (!btn || btn.id === "kingzzEmergencyUnlock") return;
 
       const id = (btn.id || "").toLowerCase();
-      const label = (btn.textContent || "").trim().toLowerCase();
+      const text = (btn.textContent || "").trim().toLowerCase();
 
-      if (id.includes("logout") || label === "logout" || label.includes("keluar")) {
+      // Tombol Lock: keluar dari lock/overlay ke game (BUKAN ke login/awal)
+      if (id.includes("lock") || text === "lock" || text.includes("kunci")) {
         e.preventDefault();
+        e.stopImmediatePropagation();
+        showViewSafe("game", { unlock: true });
+        return;
+      }
+
+      if (id.includes("logout") || text === "logout" || text.includes("keluar")) {
+        e.preventDefault();
+        e.stopImmediatePropagation();
         try {
           if (typeof state === "object" && state) state.user = null;
           localStorage.removeItem("kingzz_session");
         } catch (_) {}
-        const gate = document.getElementById("permGate");
-        if (gate) {
-          gate.classList.add("hidden");
-          gate.style.display = "none";
-        }
-        forceView("login");
+        showViewSafe("login", { unlock: true });
         return;
       }
 
-      if (id.includes("dev") || label === "dev" || label.includes("panel dev")) {
+      if (id.includes("dev") || text === "dev" || text.includes("panel dev")) {
         e.preventDefault();
-        forceView("dev");
+        e.stopImmediatePropagation();
+        showViewSafe("dev", { unlock: true });
         return;
       }
 
-      if (id.includes("leader") || id.includes("dash") || /leader|board|dash/.test(label)) {
+      if (id.includes("leader") || id.includes("dash") || /leader|board|dash/.test(text)) {
         e.preventDefault();
-        forceView(findViewByName("leaderboard") ? "leaderboard" : "dashboard");
+        e.stopImmediatePropagation();
+        showViewSafe(findView("leaderboard") ? "leaderboard" : "dashboard", { unlock: true });
         return;
       }
 
-      if (id.includes("game") || label === "game" || label.includes("main")) {
+      if (id.includes("game") || text === "game" || text.includes("main")) {
         e.preventDefault();
-        forceView("game");
+        e.stopImmediatePropagation();
+        showViewSafe("game", { unlock: true });
       }
     },
     true
   );
 
-  // Tombol darurat keluar/unlock di pojok kanan bawah (khusus kalau ke-lock)
+  // Tombol darurat di pojok kanan bawah: selalu balik ke Game (bukan Login)
   if (!document.getElementById("kingzzEmergencyUnlock")) {
-    const panicBtn = document.createElement("button");
-    panicBtn.id = "kingzzEmergencyUnlock";
-    panicBtn.type = "button";
-    panicBtn.textContent = "Exit / Unlock";
-    panicBtn.style.cssText =
-      "position:fixed;right:10px;bottom:10px;z-index:999999;padding:6px 10px;font-size:12px;border-radius:8px;border:1px solid #fff;background:#111;color:#fff;opacity:0.85;pointer-events:auto;";
-    panicBtn.addEventListener("click", (e) => {
+    const panic = document.createElement("button");
+    panic.id = "kingzzEmergencyUnlock";
+    panic.type = "button";
+    panic.textContent = "Exit to Game";
+    panic.style.cssText =
+      "position:fixed;right:10px;bottom:10px;z-index:999999;padding:6px 10px;font-size:12px;border-radius:8px;border:1px solid #fff;background:#111;color:#fff;opacity:0.9;pointer-events:auto;";
+    panic.addEventListener("click", (e) => {
       e.preventDefault();
-      e.stopPropagation();
-      document
-        .querySelectorAll("[class*='lock'], [class*='strobe'], [class*='blackout'], [id*='gate']")
-        .forEach((el) => {
-          el.classList.add("hidden");
-          el.style.display = "none";
-          el.style.pointerEvents = "none";
-        });
-      document.body.style.pointerEvents = "auto";
-      forceView("game");
+      e.stopImmediatePropagation();
+      showViewSafe("game", { unlock: true });
     });
-    document.body.appendChild(panicBtn);
+    document.body.appendChild(panic);
   }
-
-  // Shortcut darurat di keyboard/DevTools kalau ada: Ctrl+Alt+U
-  window.addEventListener("keydown", (e) => {
-    if (e.ctrlKey && e.altKey && e.key.toLowerCase() === "u") {
-      document.getElementById("kingzzEmergencyUnlock")?.click();
-    }
-  });
 })();
