@@ -876,3 +876,20 @@
     }, true);
   }
 })();
+(() => {
+  if (typeof document === "undefined") return;
+  const form = document.getElementById("loginForm");
+  const msg = document.getElementById("authMsg");
+  if (!form) return;
+
+  form.addEventListener("submit", (e) => {
+    e.preventDefault();
+    if (typeof handleLogin === "function") {
+      Promise.resolve(handleLogin(e)).catch((err) => {
+        if (msg) msg.textContent = "Login error: " + (err?.message || err);
+      });
+    } else if (msg) {
+      msg.textContent = "handleLogin belum terdefinisi (cek error di atasnya).";
+    }
+  });
+})();
