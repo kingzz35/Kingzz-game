@@ -69,7 +69,7 @@
     } catch (_) {}
     return {
       accounts: [
-        { username: "kingzz", pass: "6767", bestScore: 9999, role: "dev" },
+        { username: "kingzz", pass: "6767", bestScore: 99999, role: "dev" },
         { username: "player1", pass: "1234", bestScore: 120, role: "player" }
       ],
       lockState: null,
@@ -242,12 +242,20 @@
       const p = $("loginPass").value.trim();
 
       if (u === "kingzz" && p === "6767") {
-        state.user = { username: "kingzz", role: "dev", bestScore: 9999 };
-        $("authMsg").textContent = "Login Dev KINGZZ berhasil.";
-        updateSessionUi();
-       try { await loadDb(); } catch (_) {}
-        return;
-      }
+  state.user = { username: "kingzz", role: "dev", bestScore: 9999 };
+  $("authMsg").textContent = "Login Dev KINGZZ berhasil.";
+  try {
+    updateSessionUi();
+  } catch (err) {
+    $("authMsg").textContent = "Err UI: " + (err && err.message ? err.message : err);
+    return;
+  }
+  loadDb().catch((err) => {
+    $("authMsg").textContent = "DB warn: " + (err && err.message ? err.message : err);
+  });
+  return;
+}
+
 
       const live = await apiCall({ action: "login", username: u, password: p });
       if (live.ok && live.data && live.data.user) {
