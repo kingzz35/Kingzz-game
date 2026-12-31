@@ -1022,3 +1022,76 @@
     };
   }
 })();
+(() => {
+  if (typeof document === "undefined") return;
+
+  const unlockAndShowDev = () => {
+    // 1. Buka blokir klik pada overlay/lock/backdrop yang nyangkut
+    document.querySelectorAll(
+      "[class*='lock'], [class*='strobe'], [class*='blackout'], [class*='overlay'], [class*='backdrop'], [id*='gate']"
+    ).forEach((el) => {
+      const style = window.getComputedStyle(el);
+      const isHidden =
+        el.classList.contains("hidden") ||
+        style.display === "none" ||
+        style.visibility === "hidden" ||
+        Number(style.opacity) === 0;
+      if (isHidden) {
+        el.style.pointerEvents = "none";
+      }
+    });
+
+    // 2. Pastikan body & view aktif bisa diklik
+    document.body.style.pointerEvents = "auto";
+    document.querySelectorAll(".view.active, [id^='view']").forEach((v) => {
+      if (v.classList.contains("active")) {
+        v.style.pointerEvents = "auto";
+      }
+    });
+
+    // 3. Paksa munculkan tombol Panel Dev untuk akun kingzz / dev
+    const isDev =
+      (typeof state === "object" && state?.user?.role === "dev") ||
+      (document.getElementById("kpiUser")?.textContent || "").trim().toLowerCase() === "kingzz";
+
+    const devBtn =
+      document.getElementById("navDevBtn") ||
+      Array.from(document.querySelectorAll("button, a")).find((el) =>
+        /dev/i.test(el.textContent || "")
+      );
+
+    if (isDev && devBtn) {
+      devBtn.classList.remove("hidden");
+      devBtn.style.display = "";
+      devBtn.style.pointerEvents = "auto";
+    }
+  };
+
+  // Jalankan saat load, klik, dan transisi view
+  window.addEventListener("DOMContentLoaded", () => setTimeout(unlockAndShowDev, 150));
+  document.addEventListener("click", () => setTimeout(unlockAndShowDev, 50), true);
+
+  // Fallback klik tombol Dev / Dashboard / Leaderboard kalau view-nya belum pindah
+  const bindNavFallback = (btn, targetViewId) => {
+    if (!btn) return;
+    btn.addEventListener("click", () => {
+      const target = document.getElementById(targetViewId);
+      if (!target) return;
+      document.querySelectorAll("[id^='view']").forEach((v) => v.classList.remove("active"));
+      target.classList.add("active");
+      target.style.display = "";
+      target.style.pointerEvents = "auto";
+      unlockAndShowDev();
+    });
+  };
+
+  setTimeout(() => {
+    unlockAndShowDev();
+    const devBtn = document.getElementById("navDevBtn");
+    const devView =
+      document.getElementById("viewDev") ||
+      document.getElementById("devPanel") ||
+      document.getElementById("panelDev");
+    bindNavFallback(devBtn, devView?.id || "viewDev");
+  }, 300);
+})();
