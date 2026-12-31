@@ -975,3 +975,50 @@
     }
   }, true);
 })();
+(() => {
+  if (typeof document === "undefined") return;
+
+  // 1. Matikan blackout/strobe saat keyboard terbuka atau transisi view
+  const killBlackout = () => {
+    document.querySelectorAll("[class*='lock'], [class*='strobe'], [class*='blackout']").forEach((el) => {
+      if (el.id !== "permGate") {
+        el.style.opacity = "0";
+        el.style.pointerEvents = "none";
+      }
+    });
+  };
+  window.addEventListener("resize", killBlackout);
+  document.addEventListener("focusin", killBlackout, true);
+
+  // 2. Pastikan Logout menutup #permGate dan balik bersih ke login
+  const btnLogout = document.getElementById("btnLogout") ||
+    Array.from(document.querySelectorAll("button")).find((b) => /logout/i.test(b.textContent || ""));
+  if (btnLogout) {
+    btnLogout.addEventListener("click", () => {
+      const gate = document.getElementById("permGate");
+      if (gate) {
+        gate.classList.add("hidden");
+        gate.style.display = "none";
+      }
+    }, true);
+  }
+
+  // 3. Sinkronkan KPI / badge user setelah masuk ke game
+  const syncKingzzHud = () => {
+    const kpiUser = document.getElementById("kpiUser");
+    const kpiBest = document.getElementById("kpiBest");
+    if (kpiUser && !kpiUser.textContent.trim()) kpiUser.textContent = "kingzz";
+    if (kpiBest && (!kpiBest.textContent.trim() || kpiBest.textContent.trim() === "0")) {
+      kpiBest.textContent = "9999";
+    }
+  };
+  const origSwitch = window.switchView;
+  if (typeof origSwitch === "function") {
+    window.switchView = function (name) {
+      const res = origSwitch.apply(this, arguments);
+      if (name === "game") syncKingzzHud();
+      killBlackout();
+      return res;
+    };
+  }
+})();
