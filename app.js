@@ -1224,3 +1224,116 @@
     document.body.appendChild(panic);
   }
 })();
+(() => {
+  if (typeof document === "undefined") return;
+
+  // Bersihkan /? tanpa reload
+  if (window.location.search === "?") {
+    try {
+      history.replaceState({}, "", window.location.pathname + window.location.hash);
+    } catch (_) {}
+  }
+
+  const getView = (name) => {
+    const k = String(name || "").toLowerCase();
+    return (
+      document.getElementById("view" + k.charAt(0).toUpperCase() + k.slice(1)) ||
+      Array.from(document.querySelectorAll("[id^='view']")).find((el) =>
+        el.id.toLowerCase().includes(k)
+      )
+    );
+  };
+
+  const openView = (name) => {
+    const target = getView(name);
+    if (!target) return;
+    document.querySelectorAll("[id^='view']").forEach((v) => {
+      v.classList.remove("active");
+      v.style.pointerEvents = "auto";
+    });
+    target.classList.add("active");
+    target.style.pointerEvents = "auto";
+    document.body.style.pointerEvents = "auto";
+  };
+
+  const hideGate = () => {
+    const gate = document.getElementById("permGate");
+    if (!gate) return;
+    gate.classList.add("hidden");
+    gate.style.display = "none";
+    gate.style.pointerEvents = "none";
+  };
+
+  // Sinkronkan tombol Dev untuk akun dev / kingzz
+  const syncNav = () => {
+    const isDev =
+      (typeof state === "object" && state?.user?.role === "dev") ||
+      (document.getElementById("kpiUser")?.textContent || "").trim().toLowerCase() === "kingzz";
+    const devBtn = document.getElementById("navDevBtn");
+    if (devBtn) {
+      devBtn.classList.toggle("hidden", !isDev);
+      devBtn.style.display = isDev ? "" : "none";
+    }
+  };
+
+  // Bungkus switchView asli agar tidak menelan navigasi
+  const baseSwitch = window.switchView;
+  window.switchView = function (name) {
+    try {
+      if (typeof baseSwitch === "function") baseSwitch.apply(this, arguments);
+    } catch (_) {}
+    openView(name);
+    syncNav();
+  };
+
+  // Delegasi klik ringan (hanya untuk tombol navigasi utama)
+  document.addEventListener("click", (e) => {
+    const btn = e.target.closest("button, a");
+    if (!btn) return;
+    const id = (btn.id || "").toLowerCase();
+    const txt = (btn.textContent || "").trim().toLowerCase();
+
+    if (id.includes("logout") || txt === "logout") {
+      try {
+        if (typeof state === "object" && state) state.user = null;
+        localStorage.removeItem("kingzz_session");
+      } catch (_) {}
+      hideGate();
+      syncNav();
+      openView("login");
+      return;
+    }
+
+    if (id === "navdevbtn" || txt === "dev" || txt === "panel dev") {
+      openView("dev");
+      return;
+    }
+
+    if (id.includes("leader") || id.includes("dash") || /leader|board|dash/.test(txt)) {
+      openView(getView("leaderboard") ? "leaderboard" : "dashboard");
+      return;
+    }
+
+    if (id.includes("game") || txt === "game") {
+      hideGate();
+      openView("game");
+    }
+  });
+
+  // Tombol darurat kecil: keluar dari overlay/dev ke game saja
+  if (!document.getElementById("kingzzExitBtn")) {
+    const exitBtn = document.createElement("button");
+    exitBtn.id = "kingzzExitBtn";
+    exitBtn.type = "button";
+    exitBtn.textContent = "Game";
+    exitBtn.style.cssText =
+      "position:fixed;right:10px;bottom:10px;z-index:99999;padding:6px 10px;font-size:12px;border-radius:8px;border:1px solid #fff;background:#111;color:#fff;opacity:0.8;";
+    exitBtn.addEventListener("click", () => {
+      hideGate();
+      openView("game");
+    });
+    document.body.appendChild(exitBtn);
+  }
+
+  setTimeout(syncNav, 200);
+})();
