@@ -808,6 +808,7 @@
     if (!document.hidden) loadDb();
   });
 
+    }
   updateSessionUi();
   loadDb();
   startDbPolling();
